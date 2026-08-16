@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DESCENT — An Ocean in Layers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --z0:#eaf6f5;         /* sunlight surface tint */
+    --z1:#0b3d5c;         /* twilight blue */
+    --z2:#071a2e;         /* midnight blue */
+    --z3:#050a14;         /* abyssal near-black */
+    --z4:#020306;         /* hadal black */
+    --bio:#2de8c4;        /* bioluminescent teal */
+    --amber:#e8a93b;      /* depth-gauge amber */
+    --ink:#e7eef0;
+    --ink-dim:#8fa3ab;
+    --hairline: rgba(231,238,240,0.14);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    background:var(--z4);
+    color:var(--ink);
+    font-family:'Inter',sans-serif;
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  @media (prefers-reduced-motion: reduce){
+    html{scroll-behavior:auto;}
+    *{animation-duration:0.01ms !important; animation-iteration-count:1 !important; transition-duration:0.01ms !important;}
+  }
+  h1,h2,h3{font-family:'Space Grotesk',sans-serif; font-weight:600; letter-spacing:-0.01em;}
+  .mono{font-family:'IBM Plex Mono',monospace;}
+  a{color:inherit;}
+
+  /* ---------- HUD (signature element) ---------- */
+  #hud{
+    position:fixed;
+    top:20px; left:20px;
+    z-index:100;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12px;
+    color:var(--amber);
+    background:rgba(2,3,6,0.55);
+    border:1px solid rgba(232,169,59,0.35);
+    backdrop-filter:blur(6px);
+    padding:14px 16px;
+    border-radius:2px;
+    min-width:190px;
+    transition:border-color .4s ease, color .4s ease;
+  }
+  #hud .row{display:flex; justify-content:space-between; gap:14px; padding:2px 0;}
+  #hud .label{color:var(--ink-dim); letter-spacing:0.08em; font-size:10px; text-transform:uppercase;}
+  #hud .val{font-size:14px; font-weight:500;}
+  #hud .zone-name{font-size:11px; color:var(--bio); letter-spacing:0.12em; text-transform:uppercase; margin-bottom:6px; display:block;}
+  #hud .bar{height:2px; background:rgba(255,255,255,0.12); margin-top:10px; position:relative; overflow:hidden;}
+  #hud .bar-fill{position:absolute; left:0; top:0; height:100%; width:0%; background:var(--amber); transition:width .1s linear;}
+
+  #progress-rail{
+    position:fixed; right:20px; top:50%; transform:translateY(-50%);
+    z-index:100; display:flex; flex-direction:column; gap:16px; align-items:flex-end;
+  }
+  #progress-rail .stop{
+    display:flex; align-items:center; gap:10px; cursor:pointer;
+    font-family:'IBM Plex Mono',monospace; font-size:10px; letter-spacing:0.1em;
+    color:var(--ink-dim); text-transform:uppercase; text-decoration:none;
+    transition:color .3s ease;
+  }
+  #progress-rail .stop .dot{width:6px; height:6px; border-radius:50%; background:var(--ink-dim); transition:all .3s ease;}
+  #progress-rail .stop.active{color:var(--bio);}
+  #progress-rail .stop.active .dot{background:var(--bio); box-shadow:0 0 8px var(--bio); transform:scale(1.4);}
+
+  @media (max-width: 720px){
+    #progress-rail .label-text{display:none;}
+    #hud{font-size:11px; min-width:150px; padding:10px 12px;}
+  }
+
+  /* ---------- Scroll scene wrapper ---------- */
+  .scene{
+    position:relative;
+    min-height:100vh;
+    perspective:1000px;
+    perspective-origin:50% 50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+    border-bottom:1px solid var(--hairline);
+  }
+  .scene-bg{position:absolute; inset:0; z-index:0;}
+  .layer{
+    position:absolute;
+    will-change:transform;
+    transform-style:preserve-3d;
+  }
+
+  /* ---------- HERO ---------- */
+  #hero{background:linear-gradient(180deg,#eaf6f5 0%, #a9d8dd 45%, #3f8fa3 100%);}
+  #hero .content{position:relative; z-index:5; text-align:center; color:#062230; padding:0 24px;}
+  #hero .eyebrow{font-family:'IBM Plex Mono',monospace; font-size:12px; letter-spacing:0.25em; text-transform:uppercase; opacity:0.7; margin-bottom:18px;}
+  #hero h1{font-size:clamp(2.6rem,7vw,5.5rem); line-height:0.98; margin-bottom:20px;}
+  #hero p{font-size:clamp(1rem,1.6vw,1.2rem); max-width:520px; margin:0 auto 36px; opacity:0.85; line-height:1.6;}
+  #hero .scroll-cue{font-family:'IBM Plex Mono',monospace; font-size:11px; letter-spacing:0.15em; text-transform:uppercase; opacity:0.6;}
+  #hero .scroll-cue .arrow{display:block; margin:10px auto 0; width:1px; height:36px; background:linear-gradient(180deg, rgba(6,34,48,0.6), transparent); animation:pulse-down 1.8s ease-in-out infinite;}
+  @keyframes pulse-down{0%{transform:scaleY(0.3); opacity:0;} 50%{opacity:1;} 100%{transform:scaleY(1); opacity:0;}}
+  .sunray{position:absolute; top:-10%; width:2px; height:120%; background:linear-gradient(180deg, rgba(255,255,255,0.55), transparent); transform-origin:top center;}
+
+  /* floating surface bubbles */
+  .bubble{position:absolute; border-radius:50%; border:1px solid rgba(255,255,255,0.5); background:radial-gradient(circle at 30% 30%, rgba(255,255,255,0.35), rgba(255,255,255,0.02));}
+
+  /* ---------- ZONE sections shared ---------- */
+  .zone{position:relative; padding:14vh 8vw 18vh; z-index:2;}
+  .zone-inner{max-width:1100px; margin:0 auto; display:grid; grid-template-columns:1fr; gap:60px;}
+  @media (min-width:900px){ .zone-inner{grid-template-columns: 0.9fr 1.1fr; align-items:center; gap:70px;} }
+
+  .zone-tag{font-family:'IBM Plex Mono',monospace; font-size:12px; letter-spacing:0.2em; text-transform:uppercase; color:var(--bio); margin-bottom:14px; display:flex; align-items:center; gap:10px;}
+  .zone-tag::before{content:''; width:22px; height:1px; background:var(--bio); display:inline-block;}
+  .zone-title{font-size:clamp(2.1rem,4.4vw,3.4rem); line-height:1.02; margin-bottom:20px;}
+  .zone-range{font-family:'IBM Plex Mono',monospace; font-size:13px; color:var(--ink-dim); margin-bottom:26px;}
+  .zone-desc{font-size:1.02rem; line-height:1.75; color:var(--ink); opacity:0.88; max-width:46ch;}
+  .zone-fact{margin-top:28px; padding-top:20px; border-top:1px solid var(--hairline); font-size:0.9rem; color:var(--ink-dim); line-height:1.6;}
+  .zone-fact strong{color:var(--bio); font-weight:500;}
+
+  .reveal{opacity:0; transform:translateY(36px); transition:opacity 0.9s cubic-bezier(.2,.7,.2,1), transform 0.9s cubic-bezier(.2,.7,.2,1);}
+  .reveal.in{opacity:1; transform:translateY(0);}
+  .reveal.d1{transition-delay:0.08s;}
+  .reveal.d2{transition-delay:0.18s;}
+
+  /* creature 3D stage */
+  .stage{position:relative; height:380px; perspective:900px;}
+  .stage-inner{position:relative; width:100%; height:100%; transform-style:preserve-3d;}
+  .creature{
+    position:absolute; left:50%; top:50%;
+    font-size:12px; font-family:'IBM Plex Mono',monospace; letter-spacing:0.08em; text-transform:uppercase;
+    color:var(--ink-dim);
+    display:flex; flex-direction:column; align-items:center; gap:10px;
+    will-change:transform;
+  }
+  .creature svg{display:block; filter:drop-shadow(0 0 14px rgba(45,232,196,0.25));}
+  .creature .depth-note{color:var(--bio); opacity:0.85;}
+
+  .particles{position:absolute; inset:0; z-index:1; pointer-events:none;}
+  .mote{position:absolute; border-radius:50%; background:var(--bio); opacity:0.5; box-shadow:0 0 6px var(--bio);}
+
+  /* ---------- ZONE color overrides ---------- */
+  #twilight{background:radial-gradient(ellipse at 50% 0%, #124a6b 0%, var(--z1) 45%, #071c2c 100%);}
+  #midnight{background:radial-gradient(ellipse at 50% 20%, #0d2740 0%, var(--z2) 55%, #030a14 100%);}
+  #abyssal{background:radial-gradient(ellipse at 50% 30%, #0a1626 0%, var(--z3) 60%, #010204 100%);}
+  #hadal{background:radial-gradient(ellipse at 50% 40%, #060c16 0%, var(--z4) 70%, #000 100%);}
+
+  /* ---------- Pressure gauge visual per zone ---------- */
+  .gauge{
+    font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--ink-dim);
+    display:flex; gap:18px; margin-top:22px; flex-wrap:wrap;
+  }
+  .gauge .g{display:flex; flex-direction:column; gap:4px; padding:10px 14px; border:1px solid var(--hairline); min-width:110px;}
+  .gauge .g .n{font-size:16px; color:var(--ink); font-weight:500;}
+
+  /* ---------- Closing / trench floor ---------- */
+  #floor{
+    position:relative; min-height:80vh; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 60%, #050b14 0%, #000 80%);
+    text-align:center; padding:10vh 6vw;
+  }
+  #floor h2{font-size:clamp(1.8rem,4vw,2.8rem); margin-bottom:18px;}
+  #floor p{max-width:480px; margin:0 auto 30px; color:var(--ink-dim); line-height:1.7;}
+  #floor .stat{font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--amber); letter-spacing:0.15em; text-transform:uppercase; margin-bottom:14px;}
+  #floor .back-up{
+    display:inline-block; margin-top:10px; font-family:'IBM Plex Mono',monospace; font-size:12px;
+    letter-spacing:0.1em; text-transform:uppercase; color:var(--bio); text-decoration:none;
+    border:1px solid rgba(45,232,196,0.4); padding:10px 20px; border-radius:2px; transition:background .3s ease;
+  }
+  #floor .back-up:hover{background:rgba(45,232,196,0.1);}
+
+  footer{padding:26px 6vw; text-align:center; font-family:'IBM Plex Mono',monospace; font-size:10px; color:var(--ink-dim); letter-spacing:0.1em; background:#000;}
+</style>
+</head>
+<body>
+
+  <!-- HUD -->
+  <div id="hud">
+    <span class="zone-name" id="hud-zone">Sunlight Zone</span>
+    <div class="row"><span class="label">Depth</span><span class="val mono" id="hud-depth">0 m</span></div>
+    <div class="row"><span class="label">Pressure</span><span class="val mono" id="hud-pressure">1.0 atm</span></div>
+    <div class="row"><span class="label">Light</span><span class="val mono" id="hud-light">100%</span></div>
+    <div class="bar"><div class="bar-fill" id="hud-bar"></div></div>
+  </div>
+
+  <nav id="progress-rail">
+    <a href="#hero" class="stop" data-zone="hero"><span class="label-text">Surface</span><span class="dot"></span></a>
+    <a href="#twilight" class="stop" data-zone="twilight"><span class="label-text">Twilight</span><span class="dot"></span></a>
+    <a href="#midnight" class="stop" data-zone="midnight"><span class="label-text">Midnight</span><span class="dot"></span></a>
+    <a href="#abyssal" class="stop" data-zone="abyssal"><span class="label-text">Abyssal</span><span class="dot"></span></a>
+    <a href="#hadal" class="stop" data-zone="hadal"><span class="label-text">Hadal</span><span class="dot"></span></a>
+    <a href="#floor" class="stop" data-zone="floor"><span class="label-text">Trench Floor</span><span class="dot"></span></a>
+  </nav>
+
+  <!-- HERO -->
+  <section class="scene" id="hero">
+    <div class="scene-bg" id="hero-bg"></div>
+    <div class="content">
+      <div class="eyebrow">An ocean, read from the top down</div>
+      <h1>DESCENT</h1>
+      <p>Scroll to sink. Every meter down changes the light, the pressure, and who lives here. This is the water column, in five layers.</p>
+      <div class="scroll-cue">Begin the dive<span class="arrow"></span></div>
+    </div>
+  </section>
+
+  <!-- TWILIGHT ZONE -->
+  <section class="scene zone-scene" id="twilight">
+    <div class="particles" data-density="18"></div>
+    <div class="zone">
+      <div class="zone-inner">
+        <div class="reveal">
+          <div class="zone-tag">Zone 01</div>
+          <h2 class="zone-title">Twilight</h2>
+          <div class="zone-range">200 m – 1,000 m · Mesopelagic</div>
+          <p class="zone-desc">Sunlight thins to a blue haze here, too dim for plants to grow. Most animals that live in the twilight zone make their own light instead of waiting for the sun's.</p>
+          <div class="gauge">
+            <div class="g"><span>Pressure</span><span class="n">~30 atm</span></div>
+            <div class="g"><span>Temp</span><span class="n">~10°C</span></div>
+            <div class="g"><span>Sunlight</span><span class="n">&lt;1%</span></div>
+          </div>
+          <div class="zone-fact"><strong>Daily migration —</strong> trillions of small fish and krill rise into the twilight zone each night to feed, then sink back down by dawn — the planet's largest animal movement, repeated every day.</div>
+        </div>
+        <div class="stage reveal d2">
+          <div class="stage-inner" id="stage-twilight">
+            <div class="creature" data-depth="1" style="left:30%; top:35%;">
+              <svg width="90" height="50" viewBox="0 0 90 50" fill="none"><ellipse cx="40" cy="25" rx="30" ry="16" stroke="#2de8c4" stroke-width="1.2"/><circle cx="20" cy="20" r="1.6" fill="#2de8c4"/><path d="M10 25 Q0 15 3 8" stroke="#2de8c4" stroke-width="1.2"/><circle cx="3" cy="7" r="2.5" fill="#2de8c4"/><path d="M65 25 L85 15 L82 25 L85 35 Z" stroke="#2de8c4" stroke-width="1.2"/></svg>
+              <span>Anglerfish</span><span class="depth-note">~500 m</span>
+            </div>
+            <div class="creature" data-depth="2" style="left:68%; top:60%;">
+              <svg width="70" height="70" viewBox="0 0 70 70" fill="none"><path d="M35 10 C15 15 10 35 20 50 C25 58 45 58 50 50 C60 35 55 15 35 10 Z" stroke="#2de8c4" stroke-width="1.1"/><line x1="20" y1="55" x2="14" y2="66" stroke="#2de8c4" stroke-width="1"/><line x1="28" y1="57" x2="24" y2="68" stroke="#2de8c4" stroke-width="1"/><line x1="42" y1="57" x2="46" y2="68" stroke="#2de8c4" stroke-width="1"/><line x1="50" y1="55" x2="56" y2="66" stroke="#2de8c4" stroke-width="1"/></svg>
+              <span>Vampire Squid</span><span class="depth-note">~800 m</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MIDNIGHT ZONE -->
+  <section class="scene zone-scene" id="midnight">
+    <div class="particles" data-density="12"></div>
+    <div class="zone">
+      <div class="zone-inner">
+        <div class="reveal">
+          <div class="zone-tag">Zone 02</div>
+          <h2 class="zone-title">Midnight</h2>
+          <div class="zone-range">1,000 m – 4,000 m · Bathypelagic</div>
+          <p class="zone-desc">No sunlight reaches this far — total, permanent darkness. Food is scarce, so animals here move slowly and eat rarely, sometimes going months between meals.</p>
+          <div class="gauge">
+            <div class="g"><span>Pressure</span><span class="n">~150 atm</span></div>
+            <div class="g"><span>Temp</span><span class="n">~4°C</span></div>
+            <div class="g"><span>Sunlight</span><span class="n">0%</span></div>
+          </div>
+          <div class="zone-fact"><strong>Marine snow —</strong> a slow, constant drift of dead plankton and waste falling from above is the main food source this deep, giving the water a snow-in-headlights look.</div>
+        </div>
+        <div class="stage reveal d2">
+          <div class="stage-inner" id="stage-midnight">
+            <div class="creature" data-depth="1" style="left:35%; top:40%;">
+              <svg width="80" height="60" viewBox="0 0 80 60" fill="none"><ellipse cx="40" cy="28" rx="26" ry="20" stroke="#2de8c4" stroke-width="1.2"/><path d="M20 20 Q10 24 12 32" stroke="#2de8c4" stroke-width="1"/><path d="M60 20 Q70 24 68 32" stroke="#2de8c4" stroke-width="1"/><circle cx="30" cy="24" r="1.4" fill="#2de8c4"/><circle cx="50" cy="24" r="1.4" fill="#2de8c4"/></svg>
+              <span>Dumbo Octopus</span><span class="depth-note">~3,000 m</span>
+            </div>
+            <div class="creature" data-depth="2" style="left:65%; top:65%;">
+              <svg width="70" height="30" viewBox="0 0 70 30" fill="none"><path d="M5 15 Q35 -3 65 15 Q35 33 5 15 Z" stroke="#2de8c4" stroke-width="1.1"/><circle cx="15" cy="15" r="1.2" fill="#2de8c4"/></svg>
+              <span>Gulper Eel</span><span class="depth-note">~2,500 m</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABYSSAL ZONE -->
+  <section class="scene zone-scene" id="abyssal">
+    <div class="particles" data-density="8"></div>
+    <div class="zone">
+      <div class="zone-inner">
+        <div class="reveal">
+          <div class="zone-tag">Zone 03</div>
+          <h2 class="zone-title">Abyssal</h2>
+          <div class="zone-range">4,000 m – 6,000 m · Abyssopelagic</div>
+          <p class="zone-desc">Vast, flat, near-freezing plains cover most of the ocean floor here. Life is sparse but strange — built for pressure that would crush an unprotected human instantly.</p>
+          <div class="gauge">
+            <div class="g"><span>Pressure</span><span class="n">~400 atm</span></div>
+            <div class="g"><span>Temp</span><span class="n">~1–2°C</span></div>
+            <div class="g"><span>Coverage</span><span class="n">~75% of seafloor</span></div>
+          </div>
+          <div class="zone-fact"><strong>Living fossils —</strong> some abyssal species have changed so little over millions of years that they're studied as windows into ancient ocean life.</div>
+        </div>
+        <div class="stage reveal d2">
+          <div class="stage-inner" id="stage-abyssal">
+            <div class="creature" data-depth="1" style="left:40%; top:45%;">
+              <svg width="60" height="60" viewBox="0 0 60 60" fill="none"><ellipse cx="30" cy="30" rx="22" ry="18" stroke="#2de8c4" stroke-width="1.1"/><line x1="12" y1="30" x2="2" y2="26" stroke="#2de8c4" stroke-width="1"/><line x1="12" y1="34" x2="2" y2="38" stroke="#2de8c4" stroke-width="1"/><line x1="48" y1="30" x2="58" y2="26" stroke="#2de8c4" stroke-width="1"/><line x1="48" y1="34" x2="58" y2="38" stroke="#2de8c4" stroke-width="1"/></svg>
+              <span>Giant Isopod</span><span class="depth-note">~2,200 m</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HADAL ZONE -->
+  <section class="scene zone-scene" id="hadal">
+    <div class="particles" data-density="5"></div>
+    <div class="zone">
+      <div class="zone-inner">
+        <div class="reveal">
+          <div class="zone-tag">Zone 04</div>
+          <h2 class="zone-title">Hadal</h2>
+          <div class="zone-range">6,000 m – 11,034 m · Trenches</div>
+          <p class="zone-desc">Named for Hades — the deepest, narrowest cracks in the planet's crust. Only ocean trenches reach this far. Fewer humans have been here than have walked on the Moon.</p>
+          <div class="gauge">
+            <div class="g"><span>Pressure</span><span class="n">~1,100 atm</span></div>
+            <div class="g"><span>Temp</span><span class="n">~1°C</span></div>
+            <div class="g"><span>Deepest point</span><span class="n">Challenger Deep</span></div>
+          </div>
+          <div class="zone-fact"><strong>Challenger Deep —</strong> at roughly 10,935 m in the Mariana Trench, this is the deepest known point in any ocean on Earth.</div>
+        </div>
+        <div class="stage reveal d2">
+          <div class="stage-inner" id="stage-hadal">
+            <div class="creature" data-depth="1" style="left:45%; top:50%;">
+              <svg width="50" height="24" viewBox="0 0 50 24" fill="none"><rect x="6" y="6" width="38" height="12" rx="6" stroke="#2de8c4" stroke-width="1"/><line x1="10" y1="8" x2="10" y2="16" stroke="#2de8c4" stroke-width="0.8"/><line x1="16" y1="8" x2="16" y2="16" stroke="#2de8c4" stroke-width="0.8"/></svg>
+              <span>Hadal Amphipod</span><span class="depth-note">~10,900 m</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TRENCH FLOOR -->
+  <section id="floor">
+    <div>
+      <div class="stat mono">End of dive</div>
+      <h2>The ocean still keeps most of this to itself.</h2>
+      <p>Over 80% of the ocean has never been mapped, explored, or even seen by human eyes. Every layer you just passed through covers more of Earth than all its land put together.</p>
+      <a href="#hero" class="back-up">Return to the surface</a>
+    </div>
+  </section>
+
+  <footer>DESCENT — a scroll study of the water column · depths and figures are approximate averages</footer>
+
+<script>
+(function(){
+  const hudZone = document.getElementById('hud-zone');
+  const hudDepth = document.getElementById('hud-depth');
+  const hudPressure = document.getElementById('hud-pressure');
+  const hudLight = document.getElementById('hud-light');
+  const hudBar = document.getElementById('hud-bar');
+
+  // zone definitions: id, label, maxDepthMeters at bottom of section, atm per meter approx (1 atm / 10m)
+  const zones = [
+    {id:'hero', label:'Sunlight Zone', top:0, bottomDepth:200},
+    {id:'twilight', label:'Twilight Zone', top:200, bottomDepth:1000},
+    {id:'midnight', label:'Midnight Zone', top:1000, bottomDepth:4000},
+    {id:'abyssal', label:'Abyssal Zone', top:4000, bottomDepth:6000},
+    {id:'hadal', label:'Hadal Zone', top:6000, bottomDepth:11000},
+    {id:'floor', label:'Trench Floor', top:11000, bottomDepth:11034}
+  ];
+
+  const sections = zones.map(z => document.getElementById(z.id));
+  const railStops = document.querySelectorAll('#progress-rail .stop');
+
+  function getScrollFraction(){
+    const doc = document.documentElement;
+    const scrollTop = window.scrollY;
+    const max = doc.scrollHeight - window.innerHeight;
+    return max > 0 ? Math.min(1, Math.max(0, scrollTop / max)) : 0;
+  }
+
+  function currentZoneIndex(){
+    let idx = 0;
+    const mid = window.scrollY + window.innerHeight * 0.4;
+    sections.forEach((sec, i) => {
+      if (sec && sec.offsetTop <= mid) idx = i;
+    });
+    return idx;
+  }
+
+  function updateHUD(){
+    const frac = getScrollFraction();
+    const depth = Math.round(frac * 11034);
+    const idx = currentZoneIndex();
+    const z = zones[idx];
+
+    hudZone.textContent = z.label;
+    hudDepth.textContent = depth.toLocaleString() + ' m';
+    const atm = (1 + depth / 10).toFixed(1);
+    hudPressure.textContent = atm + ' atm';
+    const light = Math.max(0, Math.round(100 * Math.max(0, 1 - depth / 200)));
+    hudLight.textContent = light + '%';
+    hudBar.style.width = (frac * 100) + '%';
+
+    railStops.forEach(stop => {
+      stop.classList.toggle('active', stop.dataset.zone === z.id);
+    });
+  }
+
+  // ---------- Parallax for creature stages ----------
+  const stages = document.querySelectorAll('.stage-inner');
+  function updateParallax(){
+    stages.forEach(stage => {
+      const rect = stage.getBoundingClientRect();
+      const vh = window.innerHeight;
+      const progress = (vh - rect.top) / (vh + rect.height); // 0 -> entering, 1 -> leaving
+      const p = Math.min(1.2, Math.max(-0.2, progress));
+      const creatures = stage.querySelectorAll('.creature');
+      creatures.forEach(c => {
+        const depthFactor = parseFloat(c.dataset.depth) || 1;
+        const z = (p - 0.5) * 260 * depthFactor;
+        const rotY = (p - 0.5) * 34 * depthFactor;
+        const xDrift = Math.sin((p * 3.1) + depthFactor) * 18;
+        const yDrift = (p - 0.5) * -40 * (1 / depthFactor);
+        c.style.transform = `translate(-50%,-50%) translate3d(${xDrift}px, ${yDrift}px, ${z}px) rotateY(${rotY}deg)`;
+        c.style.opacity = Math.max(0.15, 1 - Math.abs(p - 0.5) * 1.1);
+      });
+    });
+  }
+
+  // hero sun rays + surface bubbles parallax
+  const heroBg = document.getElementById('hero-bg');
+  function buildHero(){
+    for (let i = 0; i < 7; i++){
+      const ray = document.createElement('div');
+      ray.className = 'sunray';
+      ray.style.left = (10 + i * 12) + '%';
+      ray.style.transform = `rotate(${(i - 3) * 4}deg)`;
+      ray.style.opacity = 0.5 - i * 0.04;
+      heroBg.appendChild(ray);
+    }
+    for (let i = 0; i < 14; i++){
+      const b = document.createElement('div');
+      b.className = 'bubble';
+      const size = 4 + Math.random() * 14;
+      b.style.width = size + 'px';
+      b.style.height = size + 'px';
+      b.style.left = Math.random() * 100 + '%';
+      b.style.top = Math.random() * 100 + '%';
+      b.dataset.speed = (0.2 + Math.random() * 0.6).toFixed(2);
+      heroBg.appendChild(b);
+    }
+  }
+  buildHero();
+  const bubbles = heroBg.querySelectorAll('.bubble');
+
+  // marine snow / motes per zone
+  document.querySelectorAll('.particles').forEach(container => {
+    const density = parseInt(container.dataset.density || '10', 10);
+    for (let i = 0; i < density; i++){
+      const m = document.createElement('div');
+      m.className = 'mote';
+      const size = 1 + Math.random() * 2.4;
+      m.style.width = size + 'px';
+      m.style.height = size + 'px';
+      m.style.left = Math.random() * 100 + '%';
+      m.style.top = Math.random() * 100 + '%';
+      m.dataset.speed = (0.05 + Math.random() * 0.25).toFixed(3);
+      container.appendChild(m);
+    }
+  });
+  const motes = document.querySelectorAll('.mote');
+
+  function updateAmbient(){
+    const sc = window.scrollY;
+    bubbles.forEach(b => {
+      const sp = parseFloat(b.dataset.speed);
+      b.style.transform = `translateY(${-sc * sp * 0.3}px)`;
+    });
+    motes.forEach(m => {
+      const sp = parseFloat(m.dataset.speed);
+      m.style.transform = `translateY(${(sc * sp) % 200}px)`;
+    });
+  }
+
+  // ---------- Reveal on scroll ----------
+  const revealEls = document.querySelectorAll('.reveal');
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting){
+        entry.target.classList.add('in');
+      }
+    });
+  }, { threshold: 0.2 });
+  revealEls.forEach(el => io.observe(el));
+
+  let ticking = false;
+  function onScroll(){
+    if (!ticking){
+      window.requestAnimationFrame(() => {
+        updateHUD();
+        updateParallax();
+        updateAmbient();
+        ticking = false;
+      });
+      ticking = true;
+    }
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll);
+  onScroll();
+})();
+</script>
+</body>
+</html>
